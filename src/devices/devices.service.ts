@@ -84,6 +84,42 @@ export class DevicesService {
         });
     }
 
+    async assignOwner(deviceId: string, userId: string) {
+        await this.validateAvailableOwner(userId);
+
+        const device = await this.prisma.device.findUnique({ where: { id: deviceId } });
+        if (!device) {
+            throw new NotFoundException(`Device with ID ${deviceId} not found`);
+        }
+
+        return this.prisma.device.update({
+            where: { id: deviceId },
+            data: { ownerId: userId },
+            include: {
+                owner: {
+                    select: { id: true, fullName: true, email: true },
+                },
+            },
+        });
+    }
+
+    async unassignOwner(deviceId: string) {
+        const device = await this.prisma.device.findUnique({ where: { id: deviceId } });
+        if (!device) {
+            throw new NotFoundException(`Device with ID ${deviceId} not found`);
+        }
+
+        return this.prisma.device.update({
+            where: { id: deviceId },
+            data: {
+                owner: {
+                    disconnect: true,
+                },
+            },
+        });
+    }
+
+
     private async validateAvailableOwner(userId: string) {
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
