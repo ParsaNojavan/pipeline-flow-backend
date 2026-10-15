@@ -19,6 +19,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Role } from '@prisma/client';
 import { UpdateDeviceDto } from './dto/update-device.dto';
+import { AssignDeviceDto } from './dto/assign-device.dto';
 
 @Controller('devices')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -39,6 +40,22 @@ export class DevicesController {
         @Body() updateDeviceDto: UpdateDeviceDto,
     ) {
         return this.devicesService.update(id, updateDeviceDto);
+    }
+
+    @Patch(':id/assign')
+    @Roles(Role.SUPER)
+    assignOwner(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() assignDeviceDto: AssignDeviceDto,
+    ) {
+        return this.devicesService.assignOwner(id, assignDeviceDto.userId);
+    }
+
+    @Delete(':id/owner')
+    @Roles(Role.SUPER)
+    @HttpCode(HttpStatus.OK)
+    unassignOwner(@Param('id', ParseUUIDPipe) id: string) {
+        return this.devicesService.unassignOwner(id);
     }
 
 }

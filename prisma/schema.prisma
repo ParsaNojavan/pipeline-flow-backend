@@ -50,7 +50,7 @@ model Device {
   macAddress String  @unique @map("mac_address") @db.VarChar(64)
   name       String? @db.VarChar(255)
 
-  ownerId         String  @unique @map("owner_id") @db.Uuid
+  ownerId         String? @unique @map("owner_id") @db.Uuid
   simPhoneNumber  String? @map("sim_phone_number") @db.VarChar(32)
   firmwareVersion String? @map("firmware_version") @db.VarChar(64)
 
@@ -60,7 +60,7 @@ model Device {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  owner         User?          @relation("UserDevice", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner         User?          @relation("UserDevice", fields: [ownerId], references: [id], onDelete: SetNull)
   telemetryLogs TelemetryLog[]
   commandLogs   CommandLog[]
 
