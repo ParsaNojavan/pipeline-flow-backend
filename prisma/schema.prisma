@@ -1,103 +1,102 @@
 generator client {
-    provider = "prisma-client-js"
+  provider = "prisma-client-js"
 }
 
 datasource db {
-    provider = "postgresql"
+  provider = "postgresql"
 }
 
 enum Role {
-    ADMIN
-    SUPER
+  ADMIN
+  SUPER
 }
 
 enum ValveState {
-    OPEN
-    CLOSE
+  OPEN
+  CLOSE
 }
 
 enum CommandType {
-    VALVE_OPEN
-    VALVE_CLOSE
-    REBOOT_DEVICE
+  VALVE_OPEN
+  VALVE_CLOSE
+  REBOOT_DEVICE
 }
 
 enum CommandStatus {
-    PENDING
-    SENT
-    ACKNOWLEDGED
-    FAILED
+  PENDING
+  SENT
+  ACKNOWLEDGED
+  FAILED
 }
 
 model User {
-    id           String   @id @default(uuid()) @db.Uuid
-    fullName     String   @map("full_name")
-    email        String   @unique @db.VarChar(255)
-    passwordHash String   @map("password_hash")
-    role         Role     @default(ADMIN) @map("user_role")
-    isActive     Boolean  @default(true) @map("is_active")
-    createdAt    DateTime @default(now()) @map("created_at")
-    updatedAt    DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid()) @db.Uuid
+  fullName     String   @map("full_name")
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash")
+  role         Role     @default(ADMIN) @map("user_role")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-    devices    Device[]     @relation("UserDevices")
-    issuedCmds CommandLog[] @relation("IssuedCommands")
+  device     Device?      @relation("UserDevice")
+  issuedCmds CommandLog[] @relation("IssuedCommands")
 
-    @@map("users")
+  @@map("users")
 }
 
 model Device {
-    id         String  @id @default(uuid()) @db.Uuid
-    macAddress String  @unique @map("mac_address") @db.VarChar(64)
-    name       String? @db.VarChar(255)
+  id         String  @id @default(uuid()) @db.Uuid
+  macAddress String  @unique @map("mac_address") @db.VarChar(64)
+  name       String? @db.VarChar(255)
 
-    ownerId         String  @map("owner_id") @db.Uuid
-    simPhoneNumber  String? @map("sim_phone_number") @db.VarChar(32)
-    firmwareVersion String? @map("firmware_version") @db.VarChar(64)
+  ownerId         String  @unique @map("owner_id") @db.Uuid
+  simPhoneNumber  String? @map("sim_phone_number") @db.VarChar(32)
+  firmwareVersion String? @map("firmware_version") @db.VarChar(64)
 
-    currentValveState ValveState @default(CLOSE) @map("current_valve_state")
-    isOnline          Boolean    @default(false) @map("is_online")
+  currentValveState ValveState @default(CLOSE) @map("current_valve_state")
+  isOnline          Boolean    @default(false) @map("is_online")
 
-    createdAt DateTime @default(now()) @map("created_at")
-    updatedAt DateTime @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
-    owner         User           @relation("UserDevices", fields: [ownerId], references: [id], onDelete: Cascade)
-    telemetryLogs TelemetryLog[]
-    commandLogs   CommandLog[]
+  owner         User?          @relation("UserDevice", fields: [ownerId], references: [id], onDelete: Cascade)
+  telemetryLogs TelemetryLog[]
+  commandLogs   CommandLog[]
 
-    @@index([ownerId])
-    @@map("devices")
+  @@map("devices")
 }
 
 model TelemetryLog {
-    id String @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
-    dateTime       DateTime @map("date_time")
-    deviceId       String   @map("device_id") @db.Uuid
-    flowRate       Float    @map("flow_rate")
-    signalStrength Int?     @map("signal_strength")
+  dateTime       DateTime @map("date_time")
+  deviceId       String   @map("device_id") @db.Uuid
+  flowRate       Float    @map("flow_rate")
+  signalStrength Int?     @map("signal_strength")
 
-    device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
-    @@index([deviceId, dateTime(sort: Desc)])
-    @@map("telemetry_logs")
+  @@index([deviceId, dateTime(sort: Desc)])
+  @@map("telemetry_logs")
 }
 
 model CommandLog {
-    id String @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
-    deviceId     String  @map("device_id") @db.Uuid
-    issuerUserId String? @map("issuer_user_id") @db.Uuid
+  deviceId     String  @map("device_id") @db.Uuid
+  issuerUserId String? @map("issuer_user_id") @db.Uuid
 
-    commandType   CommandType   @map("command_type")
-    commandStatus CommandStatus @default(PENDING) @map("command_status")
+  commandType   CommandType   @map("command_type")
+  commandStatus CommandStatus @default(PENDING) @map("command_status")
 
-    createdAt     DateTime  @default(now()) @map("created_at")
-    acknowledgeAt DateTime? @map("acknowledge_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  acknowledgeAt DateTime? @map("acknowledge_at")
 
-    device     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-    issuerUser User?  @relation("IssuedCommands", fields: [issuerUserId], references: [id], onDelete: SetNull)
+  device     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  issuerUser User?  @relation("IssuedCommands", fields: [issuerUserId], references: [id], onDelete: SetNull)
 
-    @@index([deviceId, commandStatus])
-    @@index([issuerUserId])
-    @@map("command_logs")
+  @@index([deviceId, commandStatus])
+  @@index([issuerUserId])
+  @@map("command_logs")
 }
