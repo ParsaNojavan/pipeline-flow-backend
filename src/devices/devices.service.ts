@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { UpdateDeviceDto } from './dto/update-device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -41,6 +42,43 @@ export class DevicesService {
                         fullName: true,
                         email: true,
                     },
+                },
+            },
+        });
+    }
+
+    async update(id: string, updateDeviceDto: UpdateDeviceDto) {
+        const device = await this.prisma.device.findUnique({ where: { id } });
+        if (!device) {
+            throw new NotFoundException(`Device with ID ${id} not found`);
+        }
+
+        let normalizedMac: string | undefined;
+        if (updateDeviceDto.macAddress) {
+            normalizedMac = this.normalizeMac(updateDeviceDto.macAddress);
+            if (normalizedMac !== device.macAddress) {
+                const macExists = await this.prisma.device.findUnique({
+                    where: { macAddress: normalizedMac },
+                });
+                if (macExists) {
+                    throw new ConflictException(`Device with MAC ${normalizedMac} already exists`);
+                }
+            }
+        }
+
+        if (updateDeviceDto.ownerId && updateDeviceDto.ownerId !== device.ownerId) {
+            await this.validateAvailableOwner(updateDeviceDto.ownerId);
+        }
+
+        return this.prisma.device.update({
+            where: { id },
+            data: {
+                ...updateDeviceDto,
+                ...(normalizedMac ? { macAddress: normalizedMac } : {}),
+            },
+            include: {
+                owner: {
+                    select: { id: true, fullName: true, email: true },
                 },
             },
         });
