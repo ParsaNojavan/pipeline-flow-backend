@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -12,10 +13,24 @@ export class PrismaService
 
   constructor() {
     const connectionString = process.env.DATABASE_URL;
-    const pool = new Pool({ connectionString });
+
+    if (!connectionString) {
+      throw new Error(
+        'DATABASE_URL environment variable is missing! Check your .env file at the project root.',
+      );
+    }
+
+    const pool = new Pool({
+      connectionString,
+    });
+
     const adapter = new PrismaPg(pool);
 
-    super({ adapter });
+    super({
+      adapter,
+      log: ['warn', 'error'],
+    });
+
     this.pool = pool;
   }
 
