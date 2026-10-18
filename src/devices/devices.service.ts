@@ -1,18 +1,24 @@
 import {
     BadRequestException,
     ConflictException,
+    ForbiddenException,
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
-import { Prisma, Role } from '@prisma/client';
+import { CommandType, Prisma, Role, ValveState } from '@prisma/client';
 import { QueryDeviceDto } from './dto/query-device.dto';
+import { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
+import { MqttService } from 'src/mqtt/mqtt.service';
 
 @Injectable()
 export class DevicesService {
-    constructor(private readonly prisma: PrismaService) { }
+    constructor(private readonly prisma: PrismaService,
+        private readonly mqttService: MqttService
+    ) { }
+
 
     private normalizeMac(mac: string): string {
         return mac.trim().toUpperCase();
@@ -242,5 +248,39 @@ export class DevicesService {
         }
 
         return device;
+    }
+
+    async controlValve(deviceId: string, command: ValveState, user: JwtPayload) {
+        const device = await this.prisma.device.findUnique({
+            where: { id: deviceId },
+        });
+
+        const commandMap: Record<ValveState, CommandType> = {
+            [ValveState.OPEN]: CommandType.VALVE_OPEN,
+            [ValveState.CLOSE]: CommandType.VALVE_CLOSE,
+        };
+
+        if (!device) throw new NotFoundException('Device not found');
+
+        if (user.role === Role.ADMIN && device.ownerId !== user.sub) {
+            throw new ForbiddenException('Access denied to this device');
+        }
+
+        const log = await this.prisma.commandLog.create({
+            data: {
+                deviceId,
+                issuerUserId: user.sub,
+                commandType: commandMap[command],
+                commandStatus: 'PENDING',
+            },
+        });
+
+        this.mqttService.publishCommand(device.macAddress, {
+            commandId: log.id,
+            action: command,
+            timestamp: Math.floor(Date.now() / 1000),
+        });
+
+        return { message: `Command ${command} dispatched to device`, logId: log.id };
     }
 }
