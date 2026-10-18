@@ -7,6 +7,9 @@ export class CreateUserDto {
   @IsNotEmpty({ message: 'Full name is required' })
   fullName: string;
 
+  @IsString()
+  avatarUrl: string;
+
   @IsEmail({}, { message: 'A valid email is required' })
   email: string;
 

@@ -7,7 +7,7 @@ import { Role } from '@prisma/client';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async create(dto: CreateUserDto) {
     const normalizedEmail = dto.email.toLowerCase().trim();
@@ -27,6 +27,7 @@ export class UsersService {
         fullName: dto.fullName.trim(),
         email: normalizedEmail,
         passwordHash,
+        avatarUrl: dto.avatarUrl,
         role: dto.role ?? Role.ADMIN,
       },
     });
