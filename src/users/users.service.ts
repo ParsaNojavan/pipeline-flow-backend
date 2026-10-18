@@ -3,7 +3,9 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import * as bcrypt from 'bcrypt';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
+import { UpdateUserDto } from './dto/update-user.dto';
+import { QueryUserDto } from './dto/query-user.dto';
 
 @Injectable()
 export class UsersService {
@@ -34,6 +36,105 @@ export class UsersService {
 
     const { passwordHash: _, ...result } = user;
     return result;
+  }
+
+  async findAll(query: QueryUserDto) {
+    const { page = 1, limit = 10, search, role, isActive, hasDevice } = query;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.UserWhereInput = {};
+
+    if (isActive !== undefined) {
+      where.isActive = isActive;
+    }
+
+    if (role) {
+      where.role = role;
+    }
+
+    if (hasDevice !== undefined) {
+      where.device = hasDevice ? { isNot: null } : { is: null };
+    }
+
+    if (search) {
+      const trimmedSearch = search.trim();
+      where.OR = [
+        { fullName: { contains: trimmedSearch, mode: 'insensitive' } },
+        { email: { contains: trimmedSearch, mode: 'insensitive' } },
+      ];
+    }
+
+    const [total, users] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+          device: {
+            select: {
+              id: true,
+              name: true,
+              macAddress: true,
+              isOnline: true,
+              currentValveState: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data: users,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+    };
+  }
+
+  async findOne(id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        device: {
+          select: {
+            id: true,
+            name: true,
+            macAddress: true,
+            isOnline: true,
+            currentValveState: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException(`User with ID "${id}" was not found`);
+    }
+
+    return user;
   }
 
 }
