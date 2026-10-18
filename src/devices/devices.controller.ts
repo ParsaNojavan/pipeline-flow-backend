@@ -22,6 +22,8 @@ import { Role } from '@prisma/client';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 import { AssignDeviceDto } from './dto/assign-device.dto';
 import { QueryDeviceDto } from './dto/query-device.dto';
+import { ControlValveDto } from './dto/control-valve.dto';
+import { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
 
 @Controller('devices')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -81,4 +83,15 @@ export class DevicesController {
     ) {
         return this.devicesService.findOne(id, user);
     }
+
+    @Post(':id/valve')
+    @Roles(Role.ADMIN, Role.SUPER)
+    async controlValve(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: ControlValveDto,
+        @CurrentUser() user: JwtPayload,
+    ) {
+        return this.devicesService.controlValve(id, dto.command, user);
+    }
+
 }
