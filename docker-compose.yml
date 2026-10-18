@@ -12,5 +12,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  mqtt-broker:
+    image: eclipse-mosquitto:1.6
+    container_name: pipeline_mosquitto
+    restart: unless-stopped
+    ports:
+      - "1884:1883"
+
+
 volumes:
   postgres_data:
