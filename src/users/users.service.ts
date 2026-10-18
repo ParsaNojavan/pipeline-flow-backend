@@ -137,4 +137,70 @@ export class UsersService {
     return user;
   }
 
+  async update(id: string, updateUserDto: UpdateUserDto) {
+    const existingUser = await this.prisma.user.findUnique({
+      where: { id },
+    });
+
+    if (!existingUser) {
+      throw new NotFoundException(`User with ID "${id}" was not found`);
+    }
+
+    if (updateUserDto.email && updateUserDto.email !== existingUser.email) {
+      const emailExists = await this.prisma.user.findUnique({
+        where: { email: updateUserDto.email.toLowerCase().trim() },
+      });
+
+      if (emailExists) {
+        throw new ConflictException('Email is already registered with another account');
+      }
+    }
+
+    const dataToUpdate: Prisma.UserUpdateInput = {};
+
+    if (updateUserDto.fullName !== undefined) {
+      dataToUpdate.fullName = updateUserDto.fullName.trim();
+    }
+
+    if (updateUserDto.email !== undefined) {
+      dataToUpdate.email = updateUserDto.email.toLowerCase().trim();
+    }
+
+    if (updateUserDto.role !== undefined) {
+      dataToUpdate.role = updateUserDto.role;
+    }
+
+    if (updateUserDto.isActive !== undefined) {
+      dataToUpdate.isActive = updateUserDto.isActive;
+    }
+
+    if (updateUserDto.password) {
+      const salt = await bcrypt.genSalt(10);
+      dataToUpdate.passwordHash = await bcrypt.hash(updateUserDto.password, salt);
+    }
+
+    return this.prisma.user.update({
+      where: { id },
+      data: dataToUpdate,
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        isActive: true,
+        createdAt: true,
+        updatedAt: true,
+        device: {
+          select: {
+            id: true,
+            name: true,
+            macAddress: true,
+            isOnline: true,
+            currentValveState: true,
+          },
+        },
+      },
+    });
+  }
+
 }
