@@ -9,6 +9,7 @@ import {
     ParseUUIDPipe,
     Patch,
     Post,
+    Query,
     UseGuards,
 } from '@nestjs/common';
 import { DevicesService } from './devices.service';
@@ -20,6 +21,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Role } from '@prisma/client';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 import { AssignDeviceDto } from './dto/assign-device.dto';
+import { QueryDeviceDto } from './dto/query-device.dto';
 
 @Controller('devices')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -58,4 +60,25 @@ export class DevicesController {
         return this.devicesService.unassignOwner(id);
     }
 
+    @Get()
+    @Roles(Role.SUPER)
+    findAll(@Query() query: QueryDeviceDto) {
+        return this.devicesService.findAll(query);
+    }
+
+    @Get('me')
+    @Roles(Role.ADMIN)
+    getMyDevice(@CurrentUser() user) {
+        return this.devicesService.getMyDevice(user.sub);
+    }
+
+
+    @Get(':id')
+    @Roles(Role.SUPER, Role.ADMIN)
+    findOne(
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentUser() user,
+    ) {
+        return this.devicesService.findOne(id, user);
+    }
 }

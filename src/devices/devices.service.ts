@@ -7,6 +7,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
+import { Prisma, Role } from '@prisma/client';
+import { QueryDeviceDto } from './dto/query-device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -119,7 +121,6 @@ export class DevicesService {
         });
     }
 
-
     private async validateAvailableOwner(userId: string) {
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
@@ -141,4 +142,105 @@ export class DevicesService {
         }
     }
 
+    async findAll(query: QueryDeviceDto) {
+        const { page = 1, limit = 10, search, isOnline, valveState, isAssigned } = query;
+        const skip = (page - 1) * limit;
+
+        const where: Prisma.DeviceWhereInput = {};
+
+        if (isAssigned !== undefined) {
+            where.owner = isAssigned ? { isNot: null } : { is: null };
+        }
+
+        if (search) {
+            const trimmedSearch = search.trim();
+            where.OR = [
+                { name: { contains: trimmedSearch, mode: 'insensitive' } },
+                { macAddress: { contains: trimmedSearch.toUpperCase() } },
+            ];
+        }
+
+        if (isOnline !== undefined) {
+            where.isOnline = isOnline;
+        }
+
+        if (valveState) {
+            where.currentValveState = valveState;
+        }
+
+        const [total, items] = await Promise.all([
+            this.prisma.device.count({ where }),
+            this.prisma.device.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: { createdAt: 'desc' },
+                include: {
+                    owner: {
+                        select: {
+                            id: true,
+                            fullName: true,
+                            email: true,
+                        },
+                    },
+                },
+            }),
+        ]);
+
+        const totalPages = Math.ceil(total / limit);
+
+        return {
+            data: items,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages,
+                hasNextPage: page < totalPages,
+                hasPrevPage: page > 1,
+            },
+        };
+    }
+
+    async findOne(id: string, currentUser) {
+        const device = await this.prisma.device.findUnique({
+            where: { id },
+            include: {
+                owner: {
+                    select: {
+                        id: true,
+                        fullName: true,
+                        email: true,
+                    },
+                },
+            },
+        });
+
+        if (!device) {
+            throw new NotFoundException(`Device with ID ${id} not found`);
+        }
+
+        if (currentUser.role === Role.ADMIN && device.ownerId !== currentUser.sub) {
+            throw new NotFoundException(`Device with ID ${id} not found`);
+        }
+
+        return device;
+    }
+
+    async getMyDevice(userId: string) {
+        const device = await this.prisma.device.findUnique({
+            where: { ownerId: userId },
+            include: {
+                owner: {
+                    select: { id: true, fullName: true, email: true },
+                },
+            },
+        });
+
+        if (!device) {
+            throw new NotFoundException('No device is assigned to your account');
+        }
+
+        return device;
+    }
 }
