@@ -2,7 +2,7 @@ import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/commo
 import * as mqtt from 'mqtt';
 import { PrismaService } from '../prisma/prisma.service';
 import { WebsocketGateway } from 'src/websocket/websocket.gateway';
-import { ValveState } from '@prisma/client';
+import { ValveState, CommandStatus } from '@prisma/client'; // CommandStatus را از پریسمای خود ایمپورت کنید
 
 @Injectable()
 export class MqttService implements OnModuleInit, OnModuleDestroy {
@@ -36,7 +36,7 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
             this.logger.log('Connected successfully to MQTT Broker');
             this.client.subscribe(['devices/+/telemetry', 'devices/+/status', 'devices/+/ack'], (err) => {
                 if (err) this.logger.error('Failed to subscribe to MQTT topics', err);
-                else this.logger.log('Subscribed to device topics');
+                else this.logger.log('Subscribed to device topics: telemetry, status, ack');
             });
         });
 
@@ -69,12 +69,59 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
             const data = JSON.parse(message);
 
             if (action === 'telemetry') {
-                this.processTelemetry(device.id, data);
+                await this.processTelemetry(device.id, data);
             } else if (action === 'status') {
-                this.processStatus(device.id, data);
+                await this.processStatus(device.id, data);
+            } else if (action === 'ack') {
+                await this.processAck(device.id, data);
             }
         } catch (error: any) {
             this.logger.error(`Error processing MQTT topic ${topic}: ${error.message}`);
+        }
+    }
+
+    private async processAck(
+        deviceId: string,
+        data: { commandId?: string; status?: string; valveState?: ValveState }
+    ) {
+        this.logger.log(`Processing ACK for device ${deviceId}: ${JSON.stringify(data)}`);
+
+        if (!data.commandId) {
+            this.logger.warn(`ACK received without commandId for device ${deviceId}`);
+            return;
+        }
+
+        const targetStatus: CommandStatus =
+            data.status === 'FAILED' ? CommandStatus.FAILED : CommandStatus.ACKNOWLEDGED;
+
+        try {
+            await this.prisma.$transaction([
+                this.prisma.commandLog.update({
+                    where: { id: data.commandId },
+                    data: {
+                        commandStatus: targetStatus,
+                        acknowledgeAt: new Date(),
+                    },
+                }),
+                this.prisma.device.update({
+                    where: { id: deviceId },
+                    data: {
+                        isOnline: true,
+                        ...(data.valveState && { currentValveState: data.valveState }),
+                    },
+                }),
+            ]);
+
+            this.eventsGateway.sendTelemetryToDeviceRoom(deviceId, {
+                event: 'command_ack',
+                commandId: data.commandId,
+                status: targetStatus,
+                valveState: data.valveState,
+            });
+
+            this.logger.log(`Command ${data.commandId} updated to ${targetStatus}`);
+        } catch (err: any) {
+            this.logger.error(`Failed to update command ${data.commandId} ACK in database: ${err.message}`);
         }
     }
 
