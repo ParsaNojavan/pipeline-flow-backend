@@ -1,4 +1,3 @@
-// src/telemetry/telemetry.service.ts
 import {
     Injectable,
     BadRequestException,
@@ -157,4 +156,161 @@ export class TelemetryService {
             };
         }
     }
+
+    async getLatestTelemetry(deviceId: string, user: any) {
+        const device = await this.prisma.device.findUnique({
+            where: { id: deviceId },
+            select: {
+                id: true,
+                ownerId: true,
+                macAddress: true,
+                isOnline: true,
+                currentValveState: true,
+                updatedAt: true,
+            },
+        });
+
+        if (!device) {
+            throw new NotFoundException('Device not found');
+        }
+
+        if (user.role !== Role.SUPER && device.ownerId !== user.id) {
+            throw new ForbiddenException('You do not have access to this device');
+        }
+
+        const latestLog = await this.prisma.telemetryLog.findFirst({
+            where: { deviceId },
+            orderBy: { dateTime: 'desc' },
+        });
+
+        return {
+            deviceId: device.id,
+            macAddress: device.macAddress,
+            isOnline: device.isOnline,
+            currentValveState: device.currentValveState,
+            telemetry: latestLog
+                ? {
+                    flowRate: latestLog.flowRate,
+                    signalStrength: latestLog.signalStrength,
+                    recordedAt: latestLog.dateTime,
+                }
+                : null,
+        };
+    }
+
+    async getTelemetrySummary(deviceId: string, dto: QueryTelemetryDto, user: any) {
+        const device = await this.prisma.device.findUnique({
+            where: { id: deviceId },
+            select: { id: true, ownerId: true, macAddress: true },
+        });
+
+        if (!device) {
+            throw new NotFoundException('Device not found');
+        }
+
+        if (user.role !== Role.SUPER && device.ownerId !== user.id) {
+            throw new ForbiddenException('You do not have access to this device');
+        }
+
+        const { from, to } = this.resolveDateRange(dto);
+
+        try {
+            const stats = await this.prisma.$queryRawUnsafe<
+                Array<{
+                    count: number;
+                    avgFlow: number;
+                    maxFlow: number;
+                    minFlow: number;
+                    avgSignal: number;
+                }>
+            >(
+                `
+                SELECT 
+                    COUNT(*)::int AS count,
+                    ROUND(AVG("flow_rate")::numeric, 2) AS "avgFlow",
+                    MAX("flow_rate") AS "maxFlow",
+                    MIN("flow_rate") AS "minFlow",
+                    ROUND(AVG("signal_strength")::numeric, 1) AS "avgSignal"
+                FROM "telemetry_logs"
+                WHERE "device_id" = $1::uuid
+                  AND "date_time" >= $2::timestamp
+                  AND "date_time" <= $3::timestamp;
+                `,
+                deviceId,
+                from,
+                to,
+            );
+
+            const row = stats[0] || { count: 0, avgFlow: 0, maxFlow: 0, minFlow: 0, avgSignal: 0 };
+
+            const durationMinutes = (to.getTime() - from.getTime()) / (1000 * 60);
+            const totalVolumeLiters = row.count > 0
+                ? Number(((row.avgFlow || 0) * (durationMinutes)).toFixed(2))
+                : 0;
+
+            return {
+                deviceId: device.id,
+                preset: dto.preset,
+                from,
+                to,
+                totalPoints: row.count || 0,
+                metrics: {
+                    avgFlowRate: Number(row.avgFlow) || 0,
+                    maxFlowRate: Number(row.maxFlow) || 0,
+                    minFlowRate: Number(row.minFlow) || 0,
+                    avgSignalStrength: Number(row.avgSignal) || 0,
+                    estimatedTotalVolumeLiters: totalVolumeLiters,
+                },
+            };
+        } catch (error) {
+
+            const logs = await this.prisma.telemetryLog.findMany({
+                where: {
+                    deviceId,
+                    dateTime: { gte: from, lte: to },
+                },
+                select: { flowRate: true, signalStrength: true },
+            });
+
+            if (logs.length === 0) {
+                return {
+                    deviceId: device.id,
+                    preset: dto.preset,
+                    from,
+                    to,
+                    totalPoints: 0,
+                    metrics: {
+                        avgFlowRate: 0,
+                        maxFlowRate: 0,
+                        minFlowRate: 0,
+                        avgSignalStrength: 0,
+                        estimatedTotalVolumeLiters: 0,
+                    },
+                };
+            }
+
+            const flows = logs.map((l) => l.flowRate);
+            const signals = logs.map((l) => l.signalStrength).filter((s): s is number => s !== null);
+
+            const avgFlow = flows.reduce((a, b) => a + b, 0) / flows.length;
+            const avgSignal = signals.length ? signals.reduce((a, b) => a + b, 0) / signals.length : 0;
+            const durationMinutes = (to.getTime() - from.getTime()) / (1000 * 60);
+
+            return {
+                deviceId: device.id,
+                preset: dto.preset,
+                from,
+                to,
+                totalPoints: logs.length,
+                metrics: {
+                    avgFlowRate: Number(avgFlow.toFixed(2)),
+                    maxFlowRate: Math.max(...flows),
+                    minFlowRate: Math.min(...flows),
+                    avgSignalStrength: Math.round(avgSignal),
+                    estimatedTotalVolumeLiters: Number((avgFlow * durationMinutes).toFixed(2)),
+                },
+            };
+        }
+    }
+
 }
