@@ -2,12 +2,18 @@ import { Injectable, OnModuleInit, OnModuleDestroy, Logger } from '@nestjs/commo
 import * as mqtt from 'mqtt';
 import { PrismaService } from '../prisma/prisma.service';
 import { WebsocketGateway } from 'src/websocket/websocket.gateway';
-import { ValveState, CommandStatus } from '@prisma/client'; // CommandStatus را از پریسمای خود ایمپورت کنید
+import { ValveState, CommandStatus } from '@prisma/client';
 
 @Injectable()
 export class MqttService implements OnModuleInit, OnModuleDestroy {
     private client!: mqtt.MqttClient;
     private readonly logger = new Logger(MqttService.name);
+
+    private readonly lastSeenMap = new Map<string, number>();
+    private offlineCheckerInterval?: NodeJS.Timeout;
+
+    private readonly offlineTimeoutMs = Number(process.env.DEVICE_OFFLINE_TIMEOUT_MS) || 60_000;
+    private readonly checkIntervalMs = Number(process.env.DEVICE_OFFLINE_CHECK_MS) || 15_000;
 
     constructor(
         private readonly prisma: PrismaService,
@@ -16,9 +22,13 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
 
     onModuleInit() {
         this.connectBroker();
+        this.startOfflineMonitor();
     }
 
     onModuleDestroy() {
+        if (this.offlineCheckerInterval) {
+            clearInterval(this.offlineCheckerInterval);
+        }
         if (this.client) {
             this.client.end();
         }
@@ -49,6 +59,47 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
         });
     }
 
+    private markDeviceSeen(deviceId: string) {
+        this.lastSeenMap.set(deviceId, Date.now());
+    }
+
+    private startOfflineMonitor() {
+        this.offlineCheckerInterval = setInterval(async () => {
+            try {
+                const now = Date.now();
+                const thresholdDate = new Date(now - this.offlineTimeoutMs);
+
+                const staleDevices = await this.prisma.device.findMany({
+                    where: {
+                        isOnline: true,
+                        updatedAt: { lt: thresholdDate },
+                    },
+                    select: { id: true, macAddress: true, updatedAt: true },
+                });
+
+                for (const dev of staleDevices) {
+                    const lastSeen = this.lastSeenMap.get(dev.id) ?? dev.updatedAt.getTime();
+                    if (now - lastSeen >= this.offlineTimeoutMs) {
+                        this.lastSeenMap.delete(dev.id);
+                        await this.setDeviceOffline(dev.id, 'timeout');
+                    }
+                }
+            } catch (err: any) {
+                this.logger.error(`Error in offline monitor: ${err.message}`);
+            }
+        }, this.checkIntervalMs);
+    }
+
+    private async setDeviceOffline(deviceId: string, reason: 'mqtt_status' | 'timeout') {
+        await this.prisma.device.update({
+            where: { id: deviceId },
+            data: { isOnline: false },
+        });
+
+        this.eventsGateway.sendDeviceStatusUpdate(deviceId, false);
+        this.logger.warn(`Device ${deviceId} marked OFFLINE (${reason})`);
+    }
+
     private async handleIncomingMessage(topic: string, message: string) {
         try {
             const parts = topic.split('/');
@@ -66,13 +117,26 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
                 return;
             }
 
-            const data = JSON.parse(message);
+            let data: any;
+            try {
+                data = JSON.parse(message);
+            } catch {
+
+                if (action === 'status') {
+                    const normalized = message.trim().toLowerCase();
+                    data = { online: normalized === 'online' || normalized === 'true' || normalized === '1' };
+                } else {
+                    throw new Error('Invalid JSON payload');
+                }
+            }
 
             if (action === 'telemetry') {
+                this.markDeviceSeen(device.id);
                 await this.processTelemetry(device.id, data);
             } else if (action === 'status') {
                 await this.processStatus(device.id, data);
             } else if (action === 'ack') {
+                this.markDeviceSeen(device.id);
                 await this.processAck(device.id, data);
             }
         } catch (error: any) {
@@ -118,6 +182,7 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
                 status: targetStatus,
                 valveState: data.valveState,
             });
+            this.eventsGateway.sendDeviceStatusUpdate(deviceId, true);
 
             this.logger.log(`Command ${data.commandId} updated to ${targetStatus}`);
         } catch (err: any) {
@@ -148,15 +213,25 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
                 },
             }),
         ]);
+
+        this.eventsGateway.sendDeviceStatusUpdate(deviceId, true);
     }
 
     private async processStatus(deviceId: string, data: { online: boolean }) {
-        this.eventsGateway.sendDeviceStatusUpdate(deviceId, data.online);
+        const isOnline = Boolean(data.online);
+
+        if (isOnline) {
+            this.markDeviceSeen(deviceId);
+        } else {
+            this.lastSeenMap.delete(deviceId);
+        }
 
         await this.prisma.device.update({
             where: { id: deviceId },
-            data: { isOnline: data.online },
+            data: { isOnline },
         });
+
+        this.eventsGateway.sendDeviceStatusUpdate(deviceId, isOnline);
     }
 
     publishCommand(macAddress: string, command: object) {
