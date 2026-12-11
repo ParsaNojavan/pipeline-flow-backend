@@ -83,7 +83,7 @@ export class TelemetryService {
 
         if (!device) throw new NotFoundException('Device not found');
 
-        if (user.role !== Role.SUPER && device.ownerId !== user.id) {
+        if (user.role !== Role.SUPER && device.ownerId !== user.sub) {
             throw new ForbiddenException('You do not have access to this device');
         }
 
@@ -174,7 +174,7 @@ export class TelemetryService {
             throw new NotFoundException('Device not found');
         }
 
-        if (user.role !== Role.SUPER && device.ownerId !== user.id) {
+        if (user.role !== Role.SUPER && device.ownerId !== user.sub) {
             throw new ForbiddenException('You do not have access to this device');
         }
 
@@ -208,7 +208,7 @@ export class TelemetryService {
             throw new NotFoundException('Device not found');
         }
 
-        if (user.role !== Role.SUPER && device.ownerId !== user.id) {
+        if (user.role !== Role.SUPER && device.ownerId !== user.sub) {
             throw new ForbiddenException('You do not have access to this device');
         }
 
