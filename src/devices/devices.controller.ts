@@ -24,6 +24,7 @@ import { AssignDeviceDto } from './dto/assign-device.dto';
 import { QueryDeviceDto } from './dto/query-device.dto';
 import { ControlValveDto } from './dto/control-valve.dto';
 import { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
+import { ShortMessageDto } from './dto/short-message.dto';
 
 @Controller('devices')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -92,6 +93,16 @@ export class DevicesController {
         @CurrentUser() user: JwtPayload,
     ) {
         return this.devicesService.controlValve(id, dto.command, user);
+    }
+
+    @Post(':id/message')
+    @Roles(Role.ADMIN, Role.SUPER)
+    async sendMessage(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: ShortMessageDto,
+        @CurrentUser() user: JwtPayload,
+    ) {
+        this.devicesService.sendMessage(id, dto.text, user);
     }
 
 }
