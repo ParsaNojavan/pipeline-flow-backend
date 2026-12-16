@@ -8,9 +8,10 @@ import { DevicesModule } from './devices/devices.module';
 import { MqttModule } from './mqtt/mqtt.module';
 import { WebsocketModule } from './websocket/websocket.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
+import { MessageModule } from './message/message.module';
 
 @Module({
-  imports: [PrismaModule, UsersModule, AuthModule, DevicesModule, MqttModule, WebsocketModule, TelemetryModule],
+  imports: [PrismaModule, UsersModule, AuthModule, DevicesModule, MqttModule, WebsocketModule, TelemetryModule, MessageModule],
   controllers: [AppController],
   providers: [AppService],
 })

@@ -12,11 +12,13 @@ import { CommandType, Prisma, Role, ValveState } from '@prisma/client';
 import { QueryDeviceDto } from './dto/query-device.dto';
 import { JwtPayload } from 'src/auth/interfaces/jwt-payload.interface';
 import { MqttService } from 'src/mqtt/mqtt.service';
+import { MessageService } from 'src/message/message.service';
 
 @Injectable()
 export class DevicesService {
     constructor(private readonly prisma: PrismaService,
-        private readonly mqttService: MqttService
+        private readonly mqttService: MqttService,
+        private readonly messageService: MessageService
     ) { }
 
 
@@ -282,5 +284,13 @@ export class DevicesService {
         });
 
         return { message: `Command ${command} dispatched to device`, logId: log.id };
+    }
+
+    async sendMessage(id: string, text: string, user: JwtPayload) {
+        const device = await this.findOne(id, user);
+        if (!device.simPhoneNumber)
+            throw new BadRequestException('No sim number for this device')
+
+        return this.messageService.sendMessage(device.simPhoneNumber, text);
     }
 }

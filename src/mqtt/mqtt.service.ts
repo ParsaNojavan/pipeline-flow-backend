@@ -38,6 +38,8 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
         const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost:1883';
         this.client = mqtt.connect(brokerUrl, {
             clientId: process.env.MQTT_CLIENT_ID || `backend_${Math.random().toString(16).slice(2, 8)}`,
+            username: process.env.MQTT_User || "",
+            password: process.env.MQTT_PASSWORD || "",
             clean: true,
             reconnectPeriod: 5000,
         });
